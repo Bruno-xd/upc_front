@@ -9,7 +9,9 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer
+  ResponsiveContainer,
+  BarChart,
+  Bar
 } from "recharts";
 function App() {
   const [file, setFile] = useState(null);
@@ -22,6 +24,9 @@ function App() {
   const [provinciaSeleccionada, setProvinciaSeleccionada] = useState("");
   const [distritoSeleccionado, setDistritoSeleccionado] = useState("");
   const [loading, setLoading] = useState(false);
+  const [importancias, setImportancias] = useState([]);
+  const [interpretacionIA, setInterpretacionIA] = useState("");
+  const [correo, setCorreo] = useState("");
   // ========================================
   // SUBIR ARCHIVO
   // ========================================
@@ -91,6 +96,8 @@ function App() {
     setResultado([]);
     setFutureResult([]);
     setTopDistritos([]);
+    setImportancias([]);
+    setInterpretacionIA("");
   };
   // ========================================
   // VALIDAR SESSION
@@ -149,12 +156,21 @@ function App() {
   // ========================================
   const predecirFuturo = async () => {
     if (!validarSession()) return;
+    const usandoFiltros =
+    provinciaSeleccionada !== "" ||
+    distritoSeleccionado !== "";
+
+    if (!usandoFiltros && !correo) {
+      alert("Ingresa un correo electrónico");
+      return;
+    }
     try {
       limpiarTablas();
       setLoading(true);
       let endpoint = "predict-future";
       let params = {
         session_id: sessionId,
+        correo: correo,
         semanas: 4
       };
       if (distritoSeleccionado !== "") {
@@ -176,6 +192,14 @@ function App() {
         response.data.predicciones_futuras
         || response.data;
       setFutureResult(data);
+      if (
+        provinciaSeleccionada === "" &&
+        distritoSeleccionado === ""
+      ) {
+        alert(
+          "Predicción generada. Se envió un reporte al correo indicado."
+        );
+      }
     } catch (error) {
       console.error(error);
       alert("Error generando predicción futura");
@@ -205,6 +229,40 @@ function App() {
       console.error(error);
       alert("Error obteniendo top distritos");
     } finally {
+      setLoading(false);
+    }
+  };
+  // ========================================
+  // IA EXPLICABLE
+  // ========================================
+  const obtenerImportancias = async () => {
+
+    try {
+
+      setLoading(true);
+
+      const response = await axios.get(
+        "http://127.0.0.1:8000/feature-importance"
+      );
+
+      setInterpretacionIA(
+        response.data.importancias.interpretacion
+      );
+
+      setImportancias(
+        response.data.importancias.importancias
+      );
+
+    } catch (error) {
+
+      console.error(error);
+
+      alert(
+        "Error obteniendo importancia de variables"
+      );
+
+    } finally {
+
       setLoading(false);
     }
   };
@@ -422,15 +480,33 @@ const obtenerTendencia = () => {
             Genera predicciones epidemiológicas para semanas futuras.
           </p>
           <div className="row align-items-end">
-            <div className="col-md-4 mb-3">
-              <button
-                className="btn btn-warning custom-btn text-dark"
-                onClick={predecirFuturo}
-              >
-                Generar predicción
-              </button>
-            </div>
+
+          <div className="col-md-5 mb-3">
+            <label className="form-label">
+              Correo electrónico
+            </label>
+
+            <input
+              type="email"
+              className="form-control"
+              placeholder="ejemplo@correo.com"
+              value={correo}
+              onChange={(e) =>
+                setCorreo(e.target.value)
+              }
+            />
           </div>
+
+          <div className="col-md-4 mb-3">
+            <button
+              className="btn btn-warning custom-btn text-dark"
+              onClick={predecirFuturo}
+            >
+              Generar predicción
+            </button>
+          </div>
+
+        </div>
         </div>
         {/* TOP DISTRITOS */}
         <div className="custom-card danger-card">
@@ -447,6 +523,27 @@ const obtenerTendencia = () => {
             Ver distritos críticos
           </button>
         </div>
+        {/* IA EXPLICABLE */}
+        <div className="custom-card">
+
+          <div className="section-title">
+            6. Inteligencia Artificial Explicable
+          </div>
+
+          <p>
+            Identifica las variables que tuvieron
+            mayor influencia en las predicciones
+            generadas por el modelo XGBoost.
+          </p>
+
+          <button
+            className="btn btn-info custom-btn"
+            onClick={obtenerImportancias}
+          >
+            Analizar Variables
+          </button>
+
+        </div>
         {/* LOADING */}
         {
           loading && (
@@ -455,7 +552,78 @@ const obtenerTendencia = () => {
             </div>
           )
         }
+        {/* INTERPRETACIÓN IA */}
         {
+          interpretacionIA !== "" && (
+            <div className="custom-card">
+              <h4>Interpretación del Modelo</h4>
+              <p>{interpretacionIA}</p>
+            </div>
+          )
+        }
+        {/* GRAFICO IMPORTANCIAS */}
+        {
+          importancias.length > 0 && (
+            <div className="table-card">
+              <h3>Variables Más Influyentes</h3>
+
+              <ResponsiveContainer width="100%" height={500}>
+                <BarChart
+                  data={importancias.slice(0, 10)}
+                  layout="vertical"
+                  margin={{
+                    top: 20,
+                    right: 30,
+                    left: 100,
+                    bottom: 20
+                  }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis type="number" />
+                  <YAxis type="category" dataKey="nombre" width={220} />
+                  <Tooltip />
+                  <Bar dataKey="importancia" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )
+        }
+        {/* TABLA IMPORTANCIAS */}
+        {
+          importancias.length > 0 && (
+            <div className="table-card">
+              <h3>Detalle de Variables del Modelo</h3>
+
+              <div className="table-responsive">
+                <table className="table table-hover table-bordered">
+                  <thead className="table-info">
+                    <tr>
+                      <th>Variable</th>
+                      <th>Descripción</th>
+                      <th>Importancia</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {
+                      importancias.map((item, index) => (
+                        <tr key={index}>
+                          <td>{item.variable}</td>
+                          <td>{item.nombre}</td>
+                          <td>
+                            {(item.importancia * 100).toFixed(2)}%
+                          </td>
+                        </tr>
+                      ))
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )
+        }
+        {
+        
   (
     futureResult.length > 0 ||
     topDistritos.length > 0
